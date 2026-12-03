@@ -5,6 +5,7 @@ import pandas as pd
 import io
 import base64
 import json
+from pypdf import PdfReader
 from docx import Document
 from pptx import Presentation
 
@@ -24,7 +25,7 @@ st.set_page_config(
 # GEMINI CONFIGURATION
 # ==========================================
 
-MODEL = "gemini-3.8-flash"
+MODEL = "gemini-3.5-flash-lite"
 
 API_URL = (
     f"https://generativelanguage.googleapis.com/v1beta/"
@@ -222,16 +223,30 @@ def extract_uploaded_file(uploaded_file):
 
         elif extension == "pdf":
 
-            parts.append({
-                "inline_data": {
-                    "mime_type": "application/pdf",
-                    "data": base64.b64encode(
-                        file_bytes
-                    ).decode("utf-8")
-                }
-            })
+            reader = PdfReader(io.BytesIO(file_bytes))
 
-            return parts
+            pages = []
+
+            for page_number, page in enumerate(
+                reader.pages,
+                start=1
+            ):
+
+                page_text = page.extract_text() or ""
+
+                if page_text.strip():
+                    pages.append(
+                        f"Page {page_number}:\n{page_text}"
+                    )
+
+            content = "\n\n".join(pages)
+
+            parts.append({
+                "text": (
+                    f"PDF FILE: {filename}\n"
+                    f"CONTENT:\n{content[:100000]}"
+                )
+            })
 
         # TEXT FILES
 
@@ -246,8 +261,8 @@ def extract_uploaded_file(uploaded_file):
 
             parts.append({
                 "text": (
-                    f"\n\nFILE: {filename}\n"
-                    f"FILE CONTENT:\n{content[:100000]}"
+                    f"FILE: {filename}\n"
+                    f"CONTENT:\n{content[:100000]}"
                 )
             })
 
@@ -263,7 +278,7 @@ def extract_uploaded_file(uploaded_file):
 
             parts.append({
                 "text": (
-                    f"\n\nFILE: {filename}\n"
+                    f"CSV FILE: {filename}\n"
                     f"ROWS: {len(df)}\n"
                     f"COLUMNS: {list(df.columns)}\n"
                     f"DATA:\n{content}"
@@ -291,7 +306,7 @@ def extract_uploaded_file(uploaded_file):
 
                 parts.append({
                     "text": (
-                        f"\n\nEXCEL FILE: {filename}\n"
+                        f"EXCEL FILE: {filename}\n"
                         f"SHEET: {sheet}\n"
                         f"TOTAL ROWS: {len(df)}\n"
                         f"COLUMNS: {list(df.columns)}\n"
@@ -307,14 +322,31 @@ def extract_uploaded_file(uploaded_file):
                 io.BytesIO(file_bytes)
             )
 
-            content = "\n".join(
-                paragraph.text
-                for paragraph in document.paragraphs
+            paragraphs = [
+                p.text for p in document.paragraphs
+            ]
+
+            tables = []
+
+            for table in document.tables:
+
+                for row in table.rows:
+
+                    tables.append(
+                        " | ".join(
+                            cell.text for cell in row.cells
+                        )
+                    )
+
+            content = (
+                "\n".join(paragraphs)
+                + "\n"
+                + "\n".join(tables)
             )
 
             parts.append({
                 "text": (
-                    f"\n\nWORD FILE: {filename}\n"
+                    f"WORD FILE: {filename}\n"
                     f"CONTENT:\n{content[:100000]}"
                 )
             })
@@ -329,7 +361,7 @@ def extract_uploaded_file(uploaded_file):
 
             slide_text = []
 
-            for slide_number, slide in enumerate(
+            for number, slide in enumerate(
                 presentation.slides,
                 start=1
             ):
@@ -342,12 +374,12 @@ def extract_uploaded_file(uploaded_file):
                     ):
 
                         slide_text.append(
-                            f"Slide {slide_number}: {shape.text}"
+                            f"Slide {number}: {shape.text}"
                         )
 
             parts.append({
                 "text": (
-                    f"\n\nPOWERPOINT FILE: {filename}\n"
+                    f"POWERPOINT FILE: {filename}\n"
                     + "\n".join(slide_text)[:100000]
                 )
             })
@@ -355,15 +387,14 @@ def extract_uploaded_file(uploaded_file):
         else:
 
             parts.append({
-                "text": f"Unsupported file type: {filename}"
+                "text": f"Unsupported file format: {filename}"
             })
 
     except Exception as error:
 
         parts.append({
             "text": (
-                f"Could not read {filename}. "
-                f"Reason: {str(error)}"
+                f"Could not read {filename}: {str(error)}"
             )
         })
 
@@ -425,6 +456,8 @@ def stream_gemini(contents):
             f"{error_message}"
         )
 
+    received_text = False
+
     try:
 
         for line in response.iter_lines(
@@ -471,6 +504,7 @@ def stream_gemini(contents):
                     text_chunk = part.get("text", "")
 
                     if text_chunk:
+                        received_text = True
                         yield text_chunk
 
             except json.JSONDecodeError:
@@ -479,6 +513,11 @@ def stream_gemini(contents):
     finally:
 
         response.close()
+
+    if not received_text:
+        raise RuntimeError(
+            "Gemini returned an empty response."
+        )
 
 
 # ==========================================
@@ -523,7 +562,9 @@ uploaded_files = st.file_uploader(
 )
 
 if uploaded_files:
-    st.caption(f"{len(uploaded_files)} file(s) selected.")
+    st.caption(
+        f"{len(uploaded_files)} file(s) selected."
+    )
 
 
 # ==========================================
@@ -625,7 +666,7 @@ if user_prompt:
             "parts": current_parts
         })
 
-        # GENERATE STREAMING ANSWER
+        # GENERATE ANSWER
 
         with st.chat_message("assistant"):
 
