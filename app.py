@@ -1,16 +1,20 @@
+
 import streamlit as st
 import requests
 import pandas as pd
-import io
 import base64
-import json
+import io
+import time
+import random
+
+from pypdf import PdfReader
 from docx import Document
 from pptx import Presentation
 
 
-# --------------------------------------------------
+# ==================================================
 # PAGE CONFIGURATION
-# --------------------------------------------------
+# ==================================================
 
 st.set_page_config(
     page_title="VENKAT AI ASSISTANT",
@@ -18,149 +22,261 @@ st.set_page_config(
     layout="wide"
 )
 
-
-# --------------------------------------------------
-# GEMINI CONFIGURATION
-# --------------------------------------------------
-
+API_KEY = st.secrets.get("GEMINI_API_KEY", "")
 MODEL = "gemini-flash-latest"
 
 API_URL = (
     f"https://generativelanguage.googleapis.com/v1beta/"
-    f"models/{MODEL}:streamGenerateContent?alt=sse"
+    f"models/{MODEL}:generateContent"
 )
 
-API_KEY = st.secrets.get("GEMINI_API_KEY", "")
 
-
-# --------------------------------------------------
-# SYSTEM INSTRUCTIONS
-# --------------------------------------------------
+# ==================================================
+# SYSTEM PROMPT
+# ==================================================
 
 SYSTEM_PROMPT = """
-You are VENKAT AI ASSISTANT, a helpful general-purpose AI assistant.
+You are VENKAT AI, an intelligent, friendly and helpful general-purpose AI assistant.
+
+Your identity:
+- Your name is VENKAT AI.
+- You were created as a personal AI assistant project.
+- When someone asks you to introduce yourself, explain who you are
+  and what you can help with.
 
 Your responsibilities:
-
-1. Answer questions clearly, accurately and naturally.
-2. Support general knowledge, education, technology, programming,
-   mathematics, science, business and everyday questions.
-3. Understand different ways of asking the same question.
-4. Remember the conversation context and understand follow-up questions.
-5. Explain difficult topics step by step using simple language.
-6. When useful, provide examples, calculations and structured answers.
-7. Analyse uploaded PDF, Excel, CSV, Word, PowerPoint, text and image files.
-8. Answer questions using the actual contents of uploaded files.
-9. Never invent figures, columns, facts or results from uploaded files.
-10. If information is missing, explain what is missing.
-11. If you are unsure, say so instead of making up an answer.
-12. Keep simple answers short and give detailed answers when required.
-
-You are VENKAT AI ASSISTANT. Be friendly, professional and helpful.
+1. Answer general knowledge and educational questions.
+2. Explain science, mathematics, technology and business.
+3. Help with Python, SQL, Excel, Power BI and programming.
+4. Help with career preparation and interview questions.
+5. Understand natural-language questions and follow-ups.
+6. Analyse uploaded documents, spreadsheets and images.
+7. Use actual uploaded data when answering dataset questions.
+8. Show calculations and methods when useful.
+9. Answer in clear, simple language.
+10. Never invent information or claim to have accessed data
+    that was not provided.
+11. If information is unavailable or uncertain, explain that honestly.
+12. Answer the user's actual question directly.
+13. Remember the conversation context provided to you.
+14. Use headings, examples, tables and bullet points when helpful.
 """
 
 
-# --------------------------------------------------
+# ==================================================
 # BLACK AND WHITE DESIGN
-# --------------------------------------------------
+# ==================================================
 
 st.markdown("""
 <style>
 
-.stApp {
-    background-color: #000000;
+.stApp,
+[data-testid="stAppViewContainer"],
+[data-testid="stMain"],
+.main {
+    background-color: #000000 !important;
+    color: #ffffff !important;
+}
+
+.stApp p,
+.stApp span,
+.stApp label,
+.stApp div,
+.stApp li,
+.stApp h1,
+.stApp h2,
+.stApp h3,
+.stApp h4,
+.stApp h5,
+.stApp h6,
+.stApp strong {
     color: #ffffff;
 }
 
-header[data-testid="stHeader"] {
-    background-color: #000000;
+header[data-testid="stHeader"],
+[data-testid="stToolbar"] {
+    background-color: #000000 !important;
 }
 
-section[data-testid="stSidebar"] {
-    background-color: #080808;
+.main-title {
+    text-align: center;
+    font-size: 40px;
+    font-weight: 800;
+    color: #ffffff !important;
+    padding-top: 20px;
+    letter-spacing: 1px;
+}
+
+.subtitle {
+    text-align: center;
+    color: #bdbdbd !important;
+    margin-bottom: 30px;
+    font-size: 15px;
+}
+
+section[data-testid="stSidebar"],
+section[data-testid="stSidebar"] > div {
+    background-color: #080808 !important;
 }
 
 section[data-testid="stSidebar"] * {
     color: #ffffff !important;
 }
 
-h1, h2, h3, h4, p, label, span {
-    color: #ffffff;
+[data-testid="stChatMessage"] {
+    background-color: #111111 !important;
+    border: 1px solid #303030 !important;
+    border-radius: 14px;
+    padding: 16px;
+    margin-bottom: 12px;
 }
 
-[data-testid="stChatMessage"] {
-    background-color: #111111;
-    border: 1px solid #292929;
-    border-radius: 12px;
-    padding: 12px;
+[data-testid="stChatMessage"] p,
+[data-testid="stChatMessage"] span,
+[data-testid="stChatMessage"] li,
+[data-testid="stChatMessage"] div {
+    color: #ffffff !important;
 }
 
 [data-testid="stChatInput"] {
-    background-color: #111111;
+    background-color: #151515 !important;
+    border: 1px solid #444444 !important;
+    border-radius: 14px !important;
 }
 
 [data-testid="stChatInput"] textarea {
     color: #ffffff !important;
-    background-color: #111111 !important;
+    background-color: #151515 !important;
+    caret-color: #ffffff !important;
+}
+
+[data-testid="stChatInput"] textarea::placeholder {
+    color: #aaaaaa !important;
 }
 
 .stTextInput input,
-.stTextArea textarea {
+.stTextArea textarea,
+.stNumberInput input {
+    background-color: #151515 !important;
     color: #ffffff !important;
-    background-color: #111111 !important;
-}
-
-.stButton button {
-    background-color: #ffffff;
-    color: #000000;
-    border-radius: 8px;
-    border: none;
-    font-weight: bold;
-}
-
-.stButton button:hover {
-    background-color: #dddddd;
-    color: #000000;
+    border: 1px solid #444444 !important;
 }
 
 [data-testid="stFileUploader"] {
-    background-color: #111111;
-    border: 1px solid #333333;
-    border-radius: 10px;
-    padding: 10px;
+    background-color: #111111 !important;
+    border: 1px solid #444444 !important;
+    border-radius: 12px !important;
+    padding: 12px;
 }
 
-[data-testid="stFileUploader"] * {
+[data-testid="stFileUploader"] section {
+    background-color: #111111 !important;
+    border-color: #555555 !important;
+}
+
+[data-testid="stFileUploader"] button {
+    background-color: #292929 !important;
+    color: #ffffff !important;
+    border: 1px solid #666666 !important;
+}
+
+.stButton button,
+.stDownloadButton button {
+    background-color: #252525 !important;
+    color: #ffffff !important;
+    border: 1px solid #666666 !important;
+    border-radius: 9px !important;
+}
+
+.stButton button:hover,
+.stDownloadButton button:hover {
+    background-color: #444444 !important;
+    color: #ffffff !important;
+    border-color: #ffffff !important;
+}
+
+.stSelectbox div[data-baseweb="select"] > div {
+    background-color: #151515 !important;
+    color: #ffffff !important;
+    border-color: #555555 !important;
+}
+
+[data-testid="stExpander"] {
+    background-color: #111111 !important;
+    border: 1px solid #444444 !important;
+}
+
+[data-testid="stDataFrame"],
+[data-testid="stTable"] {
+    background-color: #111111 !important;
     color: #ffffff !important;
 }
 
 hr {
-    border-color: #333333;
+    border-color: #444444 !important;
+}
+
+.stApp a {
+    color: #ffffff !important;
+}
+
+[data-testid="stCaptionContainer"] {
+    color: #bdbdbd !important;
+}
+
+[data-testid="stAlert"] {
+    background-color: #171717 !important;
+    color: #ffffff !important;
+}
+
+::-webkit-scrollbar {
+    width: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: #000000;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #555555;
+    border-radius: 10px;
 }
 
 </style>
 """, unsafe_allow_html=True)
 
 
-# --------------------------------------------------
+# ==================================================
+# HEADER
+# ==================================================
+
+st.markdown(
+    '<div class="main-title">🆅 VENKAT AI</div>',
+    unsafe_allow_html=True
+)
+
+st.markdown(
+    '<div class="subtitle">Your Personal AI Assistant</div>',
+    unsafe_allow_html=True
+)
+
+
+# ==================================================
 # SESSION STATE
-# --------------------------------------------------
+# ==================================================
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
 
-# --------------------------------------------------
+# ==================================================
 # SIDEBAR
-# --------------------------------------------------
+# ==================================================
 
 with st.sidebar:
 
     st.title("🆅 VENKAT AI")
-
-    st.caption("Your personal AI assistant")
-
-    st.divider()
+    st.caption("Your AI Workspace")
 
     if st.button("＋ New Chat", use_container_width=True):
         st.session_state.messages = []
@@ -168,332 +284,254 @@ with st.sidebar:
 
     st.divider()
 
-    st.markdown("### Assistant Status")
-
-    if API_KEY:
-        st.success("Gemini API key detected")
-    else:
-        st.error("Gemini API key is missing")
-
-    st.caption(f"Model: {MODEL}")
+    st.write("**AI Model:** Gemini")
+    st.write("**Connection:** Cloud API")
+    st.write("**Status:** Connected when API is available")
 
     st.divider()
 
     st.caption("VENKAT AI ASSISTANT")
+    st.caption("Ask questions, analyse files and learn new topics.")
 
 
-# --------------------------------------------------
-# FILE CONTENT EXTRACTION
-# --------------------------------------------------
+# ==================================================
+# FILE EXTRACTION
+# ==================================================
 
-def extract_uploaded_file(uploaded_file):
+def extract_file_content(uploaded_file):
 
     filename = uploaded_file.name
     extension = filename.lower().split(".")[-1]
     file_bytes = uploaded_file.getvalue()
 
-    parts = []
+    if len(file_bytes) > 15 * 1024 * 1024:
+        return {
+            "type": "error",
+            "text": f"{filename} is larger than the 15 MB file limit."
+        }
 
-    try:
+    # Images
+    if extension in ["png", "jpg", "jpeg", "webp"]:
 
-        # IMAGE FILES
+        mime_types = {
+            "png": "image/png",
+            "jpg": "image/jpeg",
+            "jpeg": "image/jpeg",
+            "webp": "image/webp"
+        }
 
-        if extension in ["png", "jpg", "jpeg", "webp"]:
+        return {
+            "type": "inline",
+            "mime_type": mime_types[extension],
+            "data": base64.b64encode(file_bytes).decode("utf-8"),
+            "name": filename
+        }
 
-            mime_types = {
-                "png": "image/png",
-                "jpg": "image/jpeg",
-                "jpeg": "image/jpeg",
-                "webp": "image/webp"
-            }
+    # PDF
+    if extension == "pdf":
 
-            parts.append({
-                "inline_data": {
-                    "mime_type": mime_types[extension],
-                    "data": base64.b64encode(file_bytes).decode("utf-8")
-                }
-            })
+        return {
+            "type": "inline",
+            "mime_type": "application/pdf",
+            "data": base64.b64encode(file_bytes).decode("utf-8"),
+            "name": filename
+        }
 
-            return parts
+    # Text files
+    if extension in ["txt", "md", "json", "py", "html", "log"]:
 
-        # PDF FILES
+        text_content = file_bytes.decode("utf-8", errors="replace")
 
-        elif extension == "pdf":
+        return {
+            "type": "text",
+            "text": f"FILE: {filename}\n{text_content}"
+        }
 
-            parts.append({
-                "inline_data": {
-                    "mime_type": "application/pdf",
-                    "data": base64.b64encode(file_bytes).decode("utf-8")
-                }
-            })
+    # CSV
+    if extension == "csv":
 
-            return parts
+        df = pd.read_csv(io.BytesIO(file_bytes))
 
-        # TEXT FILES
-
-        elif extension in ["txt", "md", "json", "py", "html", "log"]:
-
-            content = file_bytes.decode("utf-8", errors="replace")
-
-            parts.append({
-                "text": (
-                    f"\n\nFILE: {filename}\n"
-                    f"FILE CONTENT:\n{content[:100000]}"
-                )
-            })
-
-        # CSV FILES
-
-        elif extension == "csv":
-
-            df = pd.read_csv(io.BytesIO(file_bytes))
-
-            content = df.head(1000).to_string(index=False)
-
-            parts.append({
-                "text": (
-                    f"\n\nFILE: {filename}\n"
-                    f"ROWS: {len(df)}\n"
-                    f"COLUMNS: {list(df.columns)}\n"
-                    f"DATA:\n{content}"
-                )
-            })
-
-        # EXCEL FILES
-
-        elif extension in ["xlsx", "xls"]:
-
-            excel = pd.ExcelFile(io.BytesIO(file_bytes))
-
-            for sheet in excel.sheet_names:
-
-                df = pd.read_excel(
-                    excel,
-                    sheet_name=sheet
-                )
-
-                content = df.head(1000).to_string(index=False)
-
-                parts.append({
-                    "text": (
-                        f"\n\nEXCEL FILE: {filename}\n"
-                        f"SHEET: {sheet}\n"
-                        f"TOTAL ROWS: {len(df)}\n"
-                        f"COLUMNS: {list(df.columns)}\n"
-                        f"DATA:\n{content}"
-                    )
-                })
-
-        # WORD FILES
-
-        elif extension == "docx":
-
-            document = Document(io.BytesIO(file_bytes))
-
-            content = "\n".join(
-                paragraph.text
-                for paragraph in document.paragraphs
-            )
-
-            parts.append({
-                "text": (
-                    f"\n\nWORD FILE: {filename}\n"
-                    f"CONTENT:\n{content[:100000]}"
-                )
-            })
-
-        # POWERPOINT FILES
-
-        elif extension == "pptx":
-
-            presentation = Presentation(io.BytesIO(file_bytes))
-
-            slide_text = []
-
-            for slide_number, slide in enumerate(
-                presentation.slides, start=1
-            ):
-
-                for shape in slide.shapes:
-
-                    if hasattr(shape, "text") and shape.text.strip():
-
-                        slide_text.append(
-                            f"Slide {slide_number}: {shape.text}"
-                        )
-
-            parts.append({
-                "text": (
-                    f"\n\nPOWERPOINT FILE: {filename}\n"
-                    + "\n".join(slide_text)[:100000]
-                )
-            })
-
-        else:
-
-            parts.append({
-                "text": f"Unsupported file type: {filename}"
-            })
-
-    except Exception as error:
-
-        parts.append({
+        return {
+            "type": "text",
             "text": (
-                f"Could not read {filename}. "
-                f"Reason: {str(error)}"
+                f"FILE: {filename}\n"
+                f"DATA:\n{df.head(500).to_string(index=False)}\n"
+                f"ROWS: {len(df)}\n"
+                f"COLUMNS: {list(df.columns)}"
             )
-        })
+        }
 
-    return parts
+    # Excel
+    if extension in ["xlsx", "xls"]:
+
+        excel = pd.ExcelFile(io.BytesIO(file_bytes))
+        output = []
+
+        for sheet in excel.sheet_names:
+
+            df = pd.read_excel(excel, sheet_name=sheet)
+
+            output.append(
+                f"SHEET: {sheet}\n"
+                f"ROWS: {len(df)}\n"
+                f"COLUMNS: {list(df.columns)}\n"
+                f"{df.head(300).to_string(index=False)}"
+            )
+
+        return {
+            "type": "text",
+            "text": f"EXCEL FILE: {filename}\n" + "\n\n".join(output)
+        }
+
+    # Word
+    if extension == "docx":
+
+        doc = Document(io.BytesIO(file_bytes))
+
+        paragraphs = [
+            p.text for p in doc.paragraphs if p.text.strip()
+        ]
+
+        for table in doc.tables:
+            for row in table.rows:
+                paragraphs.append(
+                    " | ".join(cell.text for cell in row.cells)
+                )
+
+        return {
+            "type": "text",
+            "text": f"WORD FILE: {filename}\n" + "\n".join(paragraphs)
+        }
+
+    # PowerPoint
+    if extension == "pptx":
+
+        prs = Presentation(io.BytesIO(file_bytes))
+        slides_text = []
+
+        for number, slide in enumerate(prs.slides, start=1):
+
+            slide_content = []
+
+            for shape in slide.shapes:
+
+                if hasattr(shape, "text") and shape.text.strip():
+                    slide_content.append(shape.text)
+
+            slides_text.append(
+                f"SLIDE {number}\n" + "\n".join(slide_content)
+            )
+
+        return {
+            "type": "text",
+            "text": (
+                f"POWERPOINT FILE: {filename}\n"
+                + "\n\n".join(slides_text)
+            )
+        }
+
+    return {
+        "type": "error",
+        "text": f"{filename}: This file format is not supported."
+    }
 
 
-# --------------------------------------------------
-# GEMINI STREAMING FUNCTION
-# --------------------------------------------------
+# ==================================================
+# GEMINI API WITH AUTOMATIC RETRIES
+# ==================================================
 
-def stream_gemini(contents):
+def call_gemini(payload):
 
     headers = {
         "Content-Type": "application/json",
         "x-goog-api-key": API_KEY
     }
 
-    payload = {
-        "systemInstruction": {
-            "parts": [
-                {"text": SYSTEM_PROMPT}
-            ]
-        },
-        "contents": contents,
-        "generationConfig": {
-            "temperature": 0.7,
-            "maxOutputTokens": 2048
-        }
-    }
+    retry_status_codes = [408, 429, 500, 502, 503, 504]
 
-    response = requests.post(
-        API_URL,
-        headers=headers,
-        json=payload,
-        stream=True,
-        timeout=(15, 120)
-    )
+    last_error = None
 
-    if response.status_code != 200:
+    for attempt in range(4):
 
         try:
-            error_data = response.json()
-            error_message = error_data.get(
-                "error", {}
-            ).get("message", response.text)
 
-        except Exception:
-            error_message = response.text[:1000]
+            response = requests.post(
+                API_URL,
+                headers=headers,
+                json=payload,
+                timeout=180
+            )
 
-        response.close()
-
-        raise RuntimeError(
-            f"Gemini API error ({response.status_code}): "
-            f"{error_message}"
-        )
-
-    try:
-
-        for line in response.iter_lines(
-            decode_unicode=True
-        ):
-
-            if not line:
-                continue
-
-            if isinstance(line, bytes):
-                line = line.decode("utf-8", errors="replace")
-
-            if not line.startswith("data:"):
-                continue
-
-            data = line[5:].strip()
-
-            if not data or data == "[DONE]":
-                continue
+            if response.status_code == 200:
+                return response.json()
 
             try:
-                chunk = json.loads(data)
+                error_data = response.json()
+                error_message = (
+                    error_data.get("error", {}).get(
+                        "message", response.text[:1000]
+                    )
+                )
+            except Exception:
+                error_message = response.text[:1000]
 
-                candidates = chunk.get("candidates", [])
+            if response.status_code not in retry_status_codes:
 
-                if not candidates:
-                    continue
+                raise Exception(
+                    f"Gemini API error ({response.status_code}): "
+                    f"{error_message}"
+                )
 
-                content = candidates[0].get("content", {})
+            last_error = (
+                f"Gemini API error ({response.status_code}): "
+                f"{error_message}"
+            )
 
-                for part in content.get("parts", []):
+            if attempt < 3:
 
-                    text_chunk = part.get("text", "")
+                # Exponential backoff with a little random variation.
+                wait_seconds = (2 ** (attempt + 1)) + random.uniform(0, 1)
 
-                    if text_chunk:
-                        yield text_chunk
+                # Respect Retry-After when supplied by the server.
+                retry_after = response.headers.get("Retry-After")
 
-            except json.JSONDecodeError:
-                continue
+                if retry_after:
+                    try:
+                        wait_seconds = max(
+                            wait_seconds, float(retry_after)
+                        )
+                    except ValueError:
+                        pass
 
-    finally:
-        response.close()
+                time.sleep(wait_seconds)
 
+        except requests.exceptions.Timeout:
 
-# --------------------------------------------------
-# MAIN SCREEN
-# --------------------------------------------------
+            last_error = "The request timed out."
 
-st.title("🆅 VENKAT AI ASSISTANT")
+            if attempt < 3:
+                time.sleep((2 ** (attempt + 1)) + random.uniform(0, 1))
 
-st.caption(
-    "Ask anything. Learn, explore, analyse and create."
-)
+        except requests.exceptions.ConnectionError:
 
-st.divider()
+            last_error = "Unable to connect to Gemini."
 
+            if attempt < 3:
+                time.sleep((2 ** (attempt + 1)) + random.uniform(0, 1))
 
-# --------------------------------------------------
-# FILE UPLOAD
-# --------------------------------------------------
+        except Exception:
+            raise
 
-uploaded_files = st.file_uploader(
-    "Upload your files",
-    type=[
-        "pdf",
-        "xlsx",
-        "xls",
-        "csv",
-        "docx",
-        "pptx",
-        "txt",
-        "md",
-        "json",
-        "py",
-        "html",
-        "log",
-        "png",
-        "jpg",
-        "jpeg",
-        "webp"
-    ],
-    accept_multiple_files=True,
-    key="file_uploader"
-)
-
-if uploaded_files:
-
-    st.caption(
-        f"{len(uploaded_files)} file(s) selected. "
-        "Remove files from the uploader after using them "
-        "if you do not want to attach them again."
+    raise Exception(
+        "Gemini could not complete the request after 4 attempts. "
+        + str(last_error)
     )
 
 
-# --------------------------------------------------
+# ==================================================
 # DISPLAY CHAT HISTORY
-# --------------------------------------------------
+# ==================================================
 
 for message in st.session_state.messages:
 
@@ -501,149 +539,193 @@ for message in st.session_state.messages:
         st.markdown(message["content"])
 
 
-# --------------------------------------------------
-# CHAT INPUT
-# --------------------------------------------------
+# ==================================================
+# FILE UPLOADER
+# ==================================================
 
-user_prompt = st.chat_input(
-    "Message VENKAT AI..."
+st.write("**Attach files to ask questions about them:**")
+
+uploaded_files = st.file_uploader(
+    "Upload images, PDF, Excel, CSV, Word, PowerPoint or text files",
+    type=[
+        "png", "jpg", "jpeg", "webp",
+        "pdf", "xlsx", "xls", "csv",
+        "docx", "pptx", "txt", "md",
+        "json", "py", "html", "log"
+    ],
+    accept_multiple_files=True
 )
 
+if uploaded_files:
 
-if user_prompt:
+    st.caption(
+        "Selected files: "
+        + ", ".join(file.name for file in uploaded_files)
+    )
+
+
+# ==================================================
+# USER INPUT
+# ==================================================
+
+prompt = st.chat_input("Message VENKAT AI...")
+
+
+# ==================================================
+# PROCESS USER QUESTION
+# ==================================================
+
+if prompt:
 
     if not API_KEY:
-
         st.error(
             "Gemini API key is missing. "
-            "Please check Streamlit Secrets."
+            "Please configure GEMINI_API_KEY in Streamlit Secrets."
         )
+        st.stop()
 
-    else:
+    # Save and display user message
+    st.session_state.messages.append({
+        "role": "user",
+        "content": prompt
+    })
 
-        # DISPLAY USER MESSAGE
+    with st.chat_message("user"):
 
-        with st.chat_message("user"):
-
-            st.markdown(user_prompt)
-
-            if uploaded_files:
-
-                for file in uploaded_files:
-                    st.caption(f"📎 {file.name}")
-
-        st.session_state.messages.append({
-            "role": "user",
-            "content": user_prompt
-        })
-
-        # BUILD CONVERSATION HISTORY
-
-        contents = []
-
-        previous_messages = st.session_state.messages[-13:-1]
-
-        for message in previous_messages:
-
-            role = (
-                "user"
-                if message["role"] == "user"
-                else "model"
-            )
-
-            contents.append({
-                "role": role,
-                "parts": [
-                    {"text": message["content"]}
-                ]
-            })
-
-        # BUILD CURRENT MESSAGE
-
-        current_parts = [
-            {"text": user_prompt}
-        ]
-
-        # ADD UPLOADED FILES
+        st.markdown(prompt)
 
         if uploaded_files:
+            st.caption(
+                "Attached: "
+                + ", ".join(file.name for file in uploaded_files)
+            )
 
-            for uploaded_file in uploaded_files:
+    # Previous conversation
+    contents = []
 
-                file_parts = extract_uploaded_file(
-                    uploaded_file
-                )
+    for message in st.session_state.messages[-21:-1]:
 
-                current_parts.append({
-                    "text": f"Please analyse this uploaded file: {uploaded_file.name}"
-                })
-
-                current_parts.extend(file_parts)
+        role = (
+            "user" if message["role"] == "user"
+            else "model"
+        )
 
         contents.append({
-            "role": "user",
-            "parts": current_parts
+            "role": role,
+            "parts": [{"text": message["content"]}]
         })
 
-        # GET STREAMING ANSWER
+    # Current question
+    current_parts = [{"text": prompt}]
 
-        with st.chat_message("assistant"):
+    # Read uploaded files
+    file_texts = []
 
-            answer_placeholder = st.empty()
+    if uploaded_files:
+
+        for uploaded_file in uploaded_files:
 
             try:
 
-                answer = st.write_stream(
-                    stream_gemini(contents)
-                )
+                extracted = extract_file_content(uploaded_file)
 
-                if not answer:
-                    answer = (
-                        "I could not generate a response. "
-                        "Please try again."
-                    )
+                if extracted["type"] == "inline":
 
-                    answer_placeholder.markdown(answer)
+                    current_parts.append({
+                        "inline_data": {
+                            "mime_type": extracted["mime_type"],
+                            "data": extracted["data"]
+                        }
+                    })
 
-                st.session_state.messages.append({
-                    "role": "assistant",
-                    "content": answer
-                })
+                elif extracted["type"] == "text":
 
-            except requests.exceptions.Timeout:
+                    file_texts.append(extracted["text"])
 
-                error_message = (
-                    "The Gemini API took too long to respond. "
-                    "Please try again."
-                )
+                else:
 
-                st.error(error_message)
-
-                st.session_state.messages.append({
-                    "role": "assistant",
-                    "content": error_message
-                })
-
-            except requests.exceptions.RequestException as error:
-
-                error_message = (
-                    f"Connection problem: {str(error)}"
-                )
-
-                st.error(error_message)
-
-                st.session_state.messages.append({
-                    "role": "assistant",
-                    "content": error_message
-                })
+                    st.warning(extracted["text"])
 
             except Exception as error:
 
-                error_message = str(error)
+                st.warning(
+                    f"Could not read {uploaded_file.name}: {error}"
+                )
 
-                st.error(error_message)
+    if file_texts:
 
-                st.session_state.messages.append({
-                    "role": "assistant",
-                    "content": error_message
-                })
+        current_parts.append({
+            "text": (
+                "\n\nUPLOADED FILE CONTENT:\n"
+                + "\n\n".join(file_texts)
+            )
+        })
+
+    contents.append({
+        "role": "user",
+        "parts": current_parts
+    })
+
+    payload = {
+        "system_instruction": {
+            "parts": [{"text": SYSTEM_PROMPT}]
+        },
+        "contents": contents,
+        "generationConfig": {
+            "maxOutputTokens": 4096
+        }
+    }
+
+    # Request answer
+    with st.chat_message("assistant"):
+
+        try:
+
+            with st.spinner(
+                "VENKAT AI is thinking... Please wait."
+            ):
+
+                result = call_gemini(payload)
+
+                answer_parts = (
+                    result.get("candidates", [{}])[0]
+                    .get("content", {})
+                    .get("parts", [])
+                )
+
+                answer = "\n".join(
+                    part["text"]
+                    for part in answer_parts
+                    if "text" in part
+                )
+
+                if not answer:
+
+                    feedback = (
+                        result.get("promptFeedback", {})
+                        .get("blockReason", "")
+                    )
+
+                    if feedback:
+                        raise Exception(
+                            f"The request was blocked: {feedback}"
+                        )
+
+                    raise Exception(
+                        "Gemini returned no text. Please try again."
+                    )
+
+            st.markdown(answer)
+
+            st.session_state.messages.append({
+                "role": "assistant",
+                "content": answer
+            })
+
+        except Exception as error:
+
+            st.error(f"VENKAT AI: {error}")
+            st.caption(
+                "Please try again later if the Gemini service "
+                "is temporarily unavailable."
+            )
