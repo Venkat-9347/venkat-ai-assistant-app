@@ -24,7 +24,7 @@ st.set_page_config(
 # GEMINI CONFIGURATION
 # ==========================================
 
-MODEL = "gemini-flash-latest"
+MODEL = "gemini-3.8-flash"
 
 API_URL = (
     f"https://generativelanguage.googleapis.com/v1beta/"
@@ -35,7 +35,7 @@ API_KEY = st.secrets.get("GEMINI_API_KEY", "")
 
 
 # ==========================================
-# AI SYSTEM PROMPT
+# SYSTEM PROMPT
 # ==========================================
 
 SYSTEM_PROMPT = """
@@ -57,7 +57,8 @@ Your responsibilities:
 11. If you are unsure, say so instead of making up an answer.
 12. Keep simple answers short and detailed answers clear.
 
-You are VENKAT AI ASSISTANT. Be friendly, professional and helpful.
+You are VENKAT AI ASSISTANT.
+Be friendly, professional and helpful.
 """
 
 
@@ -158,7 +159,6 @@ if "messages" not in st.session_state:
 with st.sidebar:
 
     st.title("🆅 VENKAT AI")
-
     st.caption("Your personal AI assistant")
 
     st.divider()
@@ -179,12 +179,11 @@ with st.sidebar:
     st.caption(f"Model: {MODEL}")
 
     st.divider()
-
     st.caption("VENKAT AI ASSISTANT")
 
 
 # ==========================================
-# FILE CONTENT EXTRACTION
+# FILE EXTRACTION
 # ==========================================
 
 def extract_uploaded_file(uploaded_file):
@@ -390,7 +389,6 @@ def stream_gemini(contents):
         },
         "contents": contents,
         "generationConfig": {
-            "temperature": 0.7,
             "maxOutputTokens": 2048
         }
     }
@@ -525,10 +523,7 @@ uploaded_files = st.file_uploader(
 )
 
 if uploaded_files:
-
-    st.caption(
-        f"{len(uploaded_files)} file(s) selected."
-    )
+    st.caption(f"{len(uploaded_files)} file(s) selected.")
 
 
 # ==========================================
@@ -538,7 +533,6 @@ if uploaded_files:
 for message in st.session_state.messages:
 
     with st.chat_message(message["role"]):
-
         st.markdown(message["content"])
 
 
@@ -571,7 +565,6 @@ if user_prompt:
             if uploaded_files:
 
                 for file in uploaded_files:
-
                     st.caption(f"📎 {file.name}")
 
         st.session_state.messages.append({
@@ -632,7 +625,7 @@ if user_prompt:
             "parts": current_parts
         })
 
-        # GET STREAMING ANSWER
+        # GENERATE STREAMING ANSWER
 
         with st.chat_message("assistant"):
 
