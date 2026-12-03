@@ -4,6 +4,8 @@ import requests
 import pandas as pd
 import base64
 import io
+import time
+import random
 
 from pypdf import PdfReader
 from docx import Document
@@ -34,35 +36,40 @@ API_URL = (
 # ==================================================
 
 SYSTEM_PROMPT = """
-You are VENKAT AI, an intelligent, friendly and helpful AI assistant.
+You are VENKAT AI, an intelligent, friendly and helpful general-purpose AI assistant.
+
+Your identity:
+- Your name is VENKAT AI.
+- You were created as a personal AI assistant project.
+- When someone asks you to introduce yourself, explain who you are
+  and what you can help with.
 
 Your responsibilities:
-1. Understand questions written in natural language.
-2. Answer general knowledge, education, science, technology,
-   programming, mathematics, business and career questions.
-3. Explain difficult topics in simple step-by-step language.
-4. Analyse uploaded images and documents when provided.
-5. Answer questions using uploaded file content when relevant.
-6. Use examples, calculations, tables and clear formatting.
-7. Maintain conversation context and understand follow-up questions.
-8. If information is uncertain or unavailable, say so honestly.
-9. Never invent facts, data, calculations or file contents.
-10. Answer the actual question instead of giving unrelated information.
-
-For calculations, show the method when useful.
-For uploaded datasets, use the actual available data.
-If a requested column or value is missing, explain that clearly.
+1. Answer general knowledge and educational questions.
+2. Explain science, mathematics, technology and business.
+3. Help with Python, SQL, Excel, Power BI and programming.
+4. Help with career preparation and interview questions.
+5. Understand natural-language questions and follow-ups.
+6. Analyse uploaded documents, spreadsheets and images.
+7. Use actual uploaded data when answering dataset questions.
+8. Show calculations and methods when useful.
+9. Answer in clear, simple language.
+10. Never invent information or claim to have accessed data
+    that was not provided.
+11. If information is unavailable or uncertain, explain that honestly.
+12. Answer the user's actual question directly.
+13. Remember the conversation context provided to you.
+14. Use headings, examples, tables and bullet points when helpful.
 """
 
 
 # ==================================================
-# COMPLETE BLACK AND WHITE THEME
+# BLACK AND WHITE DESIGN
 # ==================================================
 
 st.markdown("""
 <style>
 
-/* Main application */
 .stApp,
 [data-testid="stAppViewContainer"],
 [data-testid="stMain"],
@@ -71,8 +78,6 @@ st.markdown("""
     color: #ffffff !important;
 }
 
-/* All text */
-.stApp,
 .stApp p,
 .stApp span,
 .stApp label,
@@ -88,16 +93,11 @@ st.markdown("""
     color: #ffffff;
 }
 
-/* Header */
-header[data-testid="stHeader"] {
-    background-color: #000000 !important;
-}
-
+header[data-testid="stHeader"],
 [data-testid="stToolbar"] {
     background-color: #000000 !important;
 }
 
-/* Main title */
 .main-title {
     text-align: center;
     font-size: 40px;
@@ -114,7 +114,6 @@ header[data-testid="stHeader"] {
     font-size: 15px;
 }
 
-/* Sidebar */
 section[data-testid="stSidebar"],
 section[data-testid="stSidebar"] > div {
     background-color: #080808 !important;
@@ -124,11 +123,6 @@ section[data-testid="stSidebar"] * {
     color: #ffffff !important;
 }
 
-section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] {
-    color: #ffffff !important;
-}
-
-/* Chat messages */
 [data-testid="stChatMessage"] {
     background-color: #111111 !important;
     border: 1px solid #303030 !important;
@@ -144,7 +138,6 @@ section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] {
     color: #ffffff !important;
 }
 
-/* Chat input */
 [data-testid="stChatInput"] {
     background-color: #151515 !important;
     border: 1px solid #444444 !important;
@@ -161,7 +154,6 @@ section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] {
     color: #aaaaaa !important;
 }
 
-/* Text inputs and text areas */
 .stTextInput input,
 .stTextArea textarea,
 .stNumberInput input {
@@ -170,7 +162,6 @@ section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] {
     border: 1px solid #444444 !important;
 }
 
-/* File uploader */
 [data-testid="stFileUploader"] {
     background-color: #111111 !important;
     border: 1px solid #444444 !important;
@@ -189,7 +180,6 @@ section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] {
     border: 1px solid #666666 !important;
 }
 
-/* Buttons */
 .stButton button,
 .stDownloadButton button {
     background-color: #252525 !important;
@@ -205,50 +195,40 @@ section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] {
     border-color: #ffffff !important;
 }
 
-/* Select boxes */
 .stSelectbox div[data-baseweb="select"] > div {
     background-color: #151515 !important;
     color: #ffffff !important;
     border-color: #555555 !important;
 }
 
-/* Expanders */
 [data-testid="stExpander"] {
     background-color: #111111 !important;
     border: 1px solid #444444 !important;
 }
 
-/* Tables and dataframes */
 [data-testid="stDataFrame"],
 [data-testid="stTable"] {
     background-color: #111111 !important;
     color: #ffffff !important;
 }
 
-/* Dividers */
 hr {
     border-color: #444444 !important;
 }
 
-/* Links */
 .stApp a {
     color: #ffffff !important;
-    text-decoration: underline;
 }
 
-/* Captions */
-.stCaption,
 [data-testid="stCaptionContainer"] {
     color: #bdbdbd !important;
 }
 
-/* Alerts */
 [data-testid="stAlert"] {
     background-color: #171717 !important;
     color: #ffffff !important;
 }
 
-/* Scrollbar */
 ::-webkit-scrollbar {
     width: 8px;
 }
@@ -306,7 +286,7 @@ with st.sidebar:
 
     st.write("**AI Model:** Gemini")
     st.write("**Connection:** Cloud API")
-    st.write("**Status:** Online when deployed")
+    st.write("**Status:** Connected when API is available")
 
     st.divider()
 
@@ -327,7 +307,7 @@ def extract_file_content(uploaded_file):
     if len(file_bytes) > 15 * 1024 * 1024:
         return {
             "type": "error",
-            "text": f"{filename} is larger than the 15 MB app limit."
+            "text": f"{filename} is larger than the 15 MB file limit."
         }
 
     # Images
@@ -349,6 +329,7 @@ def extract_file_content(uploaded_file):
 
     # PDF
     if extension == "pdf":
+
         return {
             "type": "inline",
             "mime_type": "application/pdf",
@@ -407,11 +388,16 @@ def extract_file_content(uploaded_file):
     if extension == "docx":
 
         doc = Document(io.BytesIO(file_bytes))
-        paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
+
+        paragraphs = [
+            p.text for p in doc.paragraphs if p.text.strip()
+        ]
 
         for table in doc.tables:
             for row in table.rows:
-                paragraphs.append(" | ".join(c.text for c in row.cells))
+                paragraphs.append(
+                    " | ".join(cell.text for cell in row.cells)
+                )
 
         return {
             "type": "text",
@@ -429,6 +415,7 @@ def extract_file_content(uploaded_file):
             slide_content = []
 
             for shape in slide.shapes:
+
                 if hasattr(shape, "text") and shape.text.strip():
                     slide_content.append(shape.text)
 
@@ -438,14 +425,108 @@ def extract_file_content(uploaded_file):
 
         return {
             "type": "text",
-            "text": f"POWERPOINT FILE: {filename}\n"
-                    + "\n\n".join(slides_text)
+            "text": (
+                f"POWERPOINT FILE: {filename}\n"
+                + "\n\n".join(slides_text)
+            )
         }
 
     return {
         "type": "error",
-        "text": f"{filename}: This file format is not supported yet."
+        "text": f"{filename}: This file format is not supported."
     }
+
+
+# ==================================================
+# GEMINI API WITH AUTOMATIC RETRIES
+# ==================================================
+
+def call_gemini(payload):
+
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": API_KEY
+    }
+
+    retry_status_codes = [408, 429, 500, 502, 503, 504]
+
+    last_error = None
+
+    for attempt in range(4):
+
+        try:
+
+            response = requests.post(
+                API_URL,
+                headers=headers,
+                json=payload,
+                timeout=180
+            )
+
+            if response.status_code == 200:
+                return response.json()
+
+            try:
+                error_data = response.json()
+                error_message = (
+                    error_data.get("error", {}).get(
+                        "message", response.text[:1000]
+                    )
+                )
+            except Exception:
+                error_message = response.text[:1000]
+
+            if response.status_code not in retry_status_codes:
+
+                raise Exception(
+                    f"Gemini API error ({response.status_code}): "
+                    f"{error_message}"
+                )
+
+            last_error = (
+                f"Gemini API error ({response.status_code}): "
+                f"{error_message}"
+            )
+
+            if attempt < 3:
+
+                # Exponential backoff with a little random variation.
+                wait_seconds = (2 ** (attempt + 1)) + random.uniform(0, 1)
+
+                # Respect Retry-After when supplied by the server.
+                retry_after = response.headers.get("Retry-After")
+
+                if retry_after:
+                    try:
+                        wait_seconds = max(
+                            wait_seconds, float(retry_after)
+                        )
+                    except ValueError:
+                        pass
+
+                time.sleep(wait_seconds)
+
+        except requests.exceptions.Timeout:
+
+            last_error = "The request timed out."
+
+            if attempt < 3:
+                time.sleep((2 ** (attempt + 1)) + random.uniform(0, 1))
+
+        except requests.exceptions.ConnectionError:
+
+            last_error = "Unable to connect to Gemini."
+
+            if attempt < 3:
+                time.sleep((2 ** (attempt + 1)) + random.uniform(0, 1))
+
+        except Exception:
+            raise
+
+    raise Exception(
+        "Gemini could not complete the request after 4 attempts. "
+        + str(last_error)
+    )
 
 
 # ==================================================
@@ -476,9 +557,10 @@ uploaded_files = st.file_uploader(
 )
 
 if uploaded_files:
+
     st.caption(
         "Selected files: "
-        + ", ".join(f.name for f in uploaded_files)
+        + ", ".join(file.name for file in uploaded_files)
     )
 
 
@@ -490,7 +572,7 @@ prompt = st.chat_input("Message VENKAT AI...")
 
 
 # ==================================================
-# GEMINI RESPONSE
+# PROCESS USER QUESTION
 # ==================================================
 
 if prompt:
@@ -502,7 +584,7 @@ if prompt:
         )
         st.stop()
 
-    # Display user message
+    # Save and display user message
     st.session_state.messages.append({
         "role": "user",
         "content": prompt
@@ -515,25 +597,28 @@ if prompt:
         if uploaded_files:
             st.caption(
                 "Attached: "
-                + ", ".join(f.name for f in uploaded_files)
+                + ", ".join(file.name for file in uploaded_files)
             )
 
-    # Build conversation history
+    # Previous conversation
     contents = []
 
-    for message in st.session_state.messages[-20:-1]:
+    for message in st.session_state.messages[-21:-1]:
 
-        role = "user" if message["role"] == "user" else "model"
+        role = (
+            "user" if message["role"] == "user"
+            else "model"
+        )
 
         contents.append({
             "role": role,
             "parts": [{"text": message["content"]}]
         })
 
-    # Current user message
+    # Current question
     current_parts = [{"text": prompt}]
 
-    # Process attached files
+    # Read uploaded files
     file_texts = []
 
     if uploaded_files:
@@ -558,6 +643,7 @@ if prompt:
                     file_texts.append(extracted["text"])
 
                 else:
+
                     st.warning(extracted["text"])
 
             except Exception as error:
@@ -586,41 +672,20 @@ if prompt:
         },
         "contents": contents,
         "generationConfig": {
-            "temperature": 0.4,
             "maxOutputTokens": 4096
         }
     }
 
-    # Call Gemini API
+    # Request answer
     with st.chat_message("assistant"):
 
         try:
 
-            with st.spinner("VENKAT AI is thinking..."):
+            with st.spinner(
+                "VENKAT AI is thinking... Please wait."
+            ):
 
-                response = requests.post(
-                    API_URL,
-                    headers={
-                        "Content-Type": "application/json",
-                        "x-goog-api-key": API_KEY
-                    },
-                    json=payload,
-                    timeout=180
-                )
-
-                if response.status_code != 200:
-
-                    try:
-                        error_message = response.json()["error"]["message"]
-                    except Exception:
-                        error_message = response.text[:1000]
-
-                    raise Exception(
-                        f"Gemini API error ({response.status_code}): "
-                        f"{error_message}"
-                    )
-
-                result = response.json()
+                result = call_gemini(payload)
 
                 answer_parts = (
                     result.get("candidates", [{}])[0]
@@ -635,8 +700,19 @@ if prompt:
                 )
 
                 if not answer:
+
+                    feedback = (
+                        result.get("promptFeedback", {})
+                        .get("blockReason", "")
+                    )
+
+                    if feedback:
+                        raise Exception(
+                            f"The request was blocked: {feedback}"
+                        )
+
                     raise Exception(
-                        "Gemini returned no text response. Please try again."
+                        "Gemini returned no text. Please try again."
                     )
 
             st.markdown(answer)
@@ -646,18 +722,10 @@ if prompt:
                 "content": answer
             })
 
-        except requests.exceptions.Timeout:
-
-            st.error(
-                "The response took too long. Please try again."
-            )
-
-        except requests.exceptions.ConnectionError:
-
-            st.error(
-                "Unable to connect to Gemini. Check your internet connection."
-            )
-
         except Exception as error:
 
-            st.error(f"VENKAT AI error: {error}")
+            st.error(f"VENKAT AI: {error}")
+            st.caption(
+                "Please try again later if the Gemini service "
+                "is temporarily unavailable."
+            )
